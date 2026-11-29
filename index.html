@@ -116,6 +116,7 @@ td.fl{white-space:normal;max-width:96px;line-height:1.7}
 .note li{margin:5px 0}
 footer{margin-top:40px;font-size:12.5px;color:var(--ink3);border-top:1px solid var(--line);padding-top:14px}
 footer a,.sub a{color:var(--accent)}
+.fxn{border-top:1px solid var(--line2);padding:12px 0;font-size:13.5px;color:var(--ink2);max-width:920px}.fxn h4{margin:0 0 4px;font-size:15px;color:var(--ink)}.fxn h4 a{color:var(--ink);text-decoration:none}.fxn .k{font-weight:600;color:var(--ink)}.fxn p{margin:4px 0}.fxn .v{display:inline-block;font-size:12px;padding:1px 7px;border-radius:10px;background:var(--line2);margin-left:6px;font-weight:500}
 .err{background:var(--warn-soft);color:var(--warn);padding:12px;border-radius:8px;margin-top:16px}
 @media (max-width:640px){header h1{font-size:22px}.tile .v{font-size:21px}.bars{grid-template-columns:86px 1fr 54px}input[type=search]{width:100%}}
 </style>
@@ -127,11 +128,29 @@ footer a,.sub a{color:var(--accent)}
   <p class="lede">상장사가 DART에 낸 잠정실적 공시와 분기보고서를 모아, 실적이 좋아진 업종과 기업을 골라 보여 줍니다. 평일 저녁 7시 무렵 새 공시와 주가를 반영합니다.</p>
   <div class="meta" id="meta">불러오는 중…</div>
   <nav class="toc">
-    <a href="#sectors">업종 분석</a><a href="#best">실적 좋은 기업</a><a href="#alerts">최근 알림</a><a href="#all">전체 종목</a><a href="#kb">전 종목 내재가치</a><a href="#how">기준 설명</a>
+    <a href="#focus">집중 검토 100+100</a><a href="#sectors">업종 분석</a><a href="#best">실적 좋은 기업</a><a href="#alerts">최근 알림</a><a href="#all">전체 종목</a><a href="#kb">전 종목 내재가치</a><a href="#how">기준 설명</a>
   </nav>
 </header>
 <div id="app"></div>
 <div id="tiles" class="tiles"></div>
+
+<section id="focus">
+  <h2>집중 검토 기업 100+100</h2>
+  <p class="sub" id="fxSub"></p>
+  <div class="controls">
+    <span class="seg" id="fxSeg"></span>
+    <select id="fxSector" aria-label="업종"></select>
+    <select id="fxCap" aria-label="시가총액"><option value="0">시총 전체</option><option value="1000">1,000억 이상</option><option value="3000">3,000억 이상</option><option value="10000">1조 이상</option></select>
+    <label class="meta"><input type="checkbox" id="fxNote"> 분석 메모 있는 회사만</label>
+    <input type="search" id="fxQ" placeholder="종목명·코드 검색" aria-label="검색">
+    <span class="meta" id="fxCount"></span>
+  </div>
+  <div class="tw wide"><table id="fxTable"></table></div>
+  <div class="more"><button id="fxMore">더 보기</button></div>
+  <h3 style="margin-top:22px">특히 관심 가질 기업: 실적 개선 요인과 지속성</h3>
+  <p class="sub" id="fxNotesSub"></p>
+  <div id="fxNotes"></div>
+</section>
 
 <section id="sectors">
   <h2>업종 분석</h2>
@@ -221,7 +240,67 @@ function init(){
   document.title=`${D.quarter} 실적 분석`;
   $("#title").textContent=`${D.quarter} 실적 분석`;
   $("#meta").textContent=`${D.asof} 기준 · ${num(D.rows.length)}개사(잠정실적 ${num(D.rows.filter(r=>r.src!=="정기").length)}곳, 분기보고서 ${num(D.rows.filter(r=>r.src==="정기").length)}곳) · 주가는 ${D.asof} 종가`;
-  tiles();metricSeg();sectors();lists();alerts();timeline();allInit();kbInit();how();
+  tiles();if(D.focus)focusInit();else $("#focus").style.display="none";metricSeg();sectors();lists();alerts();timeline();allInit();kbInit();how();
+}
+let fxList="A",fxSort={k:"score",d:-1},fxShown=100;
+const FXDESC={A:"성장 + 밸류에이션 + 기관·외국인 수급",B:"밸류에이션 + 실적 개선·기대 이상",X:"두 목록에 모두 든 회사"};
+function focusInit(){
+  const F=D.focus;
+  $("#fxSub").innerHTML=`시가총액 ${num(F.mcap_min)}억 원 이상 ${num(F.universe)}개사 중에서 골랐습니다. <b>A</b>는 매출·영업이익·순이익이 전년·전분기 대비 늘면서 싸고 최근 기관·외국인이 사들이는 회사, <b>B</b>는 싼 회사 가운데 영업이익이 개선되거나 추세상 기대치를 크게 넘은 회사입니다. 두 목록에 모두 든 곳은 ${F.both}개입니다. 수급은 ${F.flows_asof?F.flows_asof.slice(0,4)+"-"+F.flows_asof.slice(4,6)+"-"+F.flows_asof.slice(6):""}까지의 네이버 증권 일별 순매수입니다. 기준은 아래 '기준 설명'에 있고, 머리글을 누르면 정렬됩니다.`;
+  $("#fxSeg").innerHTML=[["A","A 성장·수급 100"],["B","B 밸류·실적개선 100"],["X","겹치는 회사"]].map(([k,l])=>`<button data-k="${k}" class="${k===fxList?"on":""}">${l}</button>`).join("");
+  $("#fxSeg").onclick=e=>{const b=e.target.closest("button");if(!b)return;fxList=b.dataset.k;fxShown=100;[...$("#fxSeg").children].forEach(x=>x.classList.toggle("on",x.dataset.k===fxList));focus()};
+  const secs=[...new Set([...F.A,...F.B].map(r=>r.sector))].sort((a,b)=>a.localeCompare(b,"ko"));
+  $("#fxSector").innerHTML='<option value="">전체 업종</option>'+secs.map(s=>`<option>${esc(s)}</option>`).join("");
+  ["#fxSector","#fxCap","#fxNote"].forEach(id=>$(id).onchange=()=>focus());
+  $("#fxQ").oninput=()=>focus();
+  $("#fxMore").onclick=()=>{fxShown+=100;focus()};
+  $("#fxTable").onclick=e=>{const th=e.target.closest("th");if(!th)return;const k=th.dataset.k;fxSort={k,d:fxSort.k===k?-fxSort.d:(["name","sector","verdict"].includes(k)?1:-1)};focus()};
+  focus();focusNotes();
+}
+function fxRows(){
+  const F=D.focus;
+  if(fxList==="X"){const b=new Map(F.B.map(r=>[r.code,r]));return F.A.filter(r=>b.has(r.code)).map(r=>({...r,score_b:b.get(r.code).score,score_a:r.score}))}
+  return F[fxList].map((r,i)=>({...r,rank:i+1}));
+}
+function focus(){
+  const F=D.focus,N=F.notes||{};
+  const sc=$("#fxSector").value,cap=+$("#fxCap").value,nt=$("#fxNote").checked,q=$("#fxQ").value.trim().toLowerCase();
+  const R=fxRows().filter(r=>(!sc||r.sector===sc)&&(r.mcap||0)>=cap&&(!nt||N[r.code])&&(!q||r.name.toLowerCase().includes(q)||r.code.includes(q)));
+  R.sort((a,b)=>cmp(a[fxSort.k],b[fxSort.k])*fxSort.d);
+  $("#fxCount").textContent=`${FXDESC[fxList]} · ${num(R.length)}개`;
+  const base=[["name","종목","l"],["mcap","시가총액"]];
+  const sc2=fxList==="X"?[["score_a","A 점수"],["score_b","B 점수"]]:[["score","종합 점수"]];
+  const parts=fxList==="B"?[["s_value","밸류 점수"],["s_improve","개선 점수"]]:[["s_growth","성장 점수"],["s_value","밸류 점수"],["s_flow","수급 점수"]];
+  const g=[["g_sales_yoy","매출 YoY"],["g_sales_qoq","매출 QoQ"],["op","영업이익"],["g_op_yoy","영업익 YoY"],["g_op_qoq","영업익 QoQ"],["g_ni_yoy","순이익 YoY"],["g_ni_qoq","순이익 QoQ"],["op_margin","영업이익률"],["beat","추세 기대 대비"],["cons_4q_qoq","4Q 컨센서스 vs 3Q"]];
+  const v=[["per","PER 최근4분기"],["run_per","PER 분기연환산"],["core_per","보수적 PER"],["fper","추정 PER"],["pbr","PBR"],["roe","ROE"],["upside","적정가 괴리"],["verdict","내재가치 판단","l"]];
+  const fl=[["o20","기관 20일"],["f20","외국인 20일"],["fo20_pct","기관+외국인 20일(시총%)"],["fo60_pct","기관+외국인 60일(시총%)"],["hold_chg60","외국인 지분율 60일 변화"],["ret_since","공시 후 주가"]];
+  const cols=[...base,...sc2,...parts,...g,...v,...fl];
+  const mul=x=>x==null?'<span class="mut">–</span>':x<=0?'<span class="mut">적자</span>':num(x,1);
+  const fmt=(k,r)=>{const x=r[k];switch(k){
+    case"name":return `${fxList!=="X"?`<span class="mut" style="margin-right:4px">${r.rank}</span>`:""}<a href="${co(r.code)}">${esc(x)}</a><span class="c">${esc(r.code)}</span>${r.both&&fxList!=="X"?'<span class="tag t" style="margin-left:4px">A·B</span>':""}${N[r.code]?`<a class="tag v" style="margin-left:4px;text-decoration:none" href="#fxn-${esc(r.code)}">분석</a>`:""}${r.one_off?'<span class="tag d" style="margin-left:4px" title="최근 4분기 순이익이 영업이익보다 30% 넘게 많음(일회성 이익 가능)">순이익>영업익</span>':""}<span class="s2">${esc(r.sector)} · ${esc(r.market)} · ${r.src==="정기"?"분기보고서":"잠정"}</span>`;
+    case"mcap":case"op":case"o20":case"f20":return x==null?'<span class="mut">–</span>':(k==="o20"||k==="f20")?`<span class="${x>0?"pos":x<0?"neg":""}">${sg(x)}${eok(x)}</span>`:eok(x);
+    case"score":case"score_a":case"score_b":case"s_growth":case"s_value":case"s_flow":case"s_improve":return x==null?'<span class="mut">–</span>':num(x,1);
+    case"g_op_yoy":return x==null&&r.op_turn?`<span class="${r.op_turn==="흑자전환"?"pos":"neg"}">${esc(r.op_turn)}</span>`:pct(x,0);
+    case"g_ni_yoy":return x==null&&r.ni_turn?`<span class="${r.ni_turn==="흑자전환"?"pos":"neg"}">${esc(r.ni_turn)}</span>`:pct(x,0);
+    case"g_sales_yoy":case"g_sales_qoq":case"g_op_qoq":case"g_ni_qoq":case"beat":case"cons_4q_qoq":case"upside":case"ret_since":return pct(x,0);
+    case"fo20_pct":case"fo60_pct":return x==null?'<span class="mut">–</span>':`<span class="${x>0?"pos":x<0?"neg":""}">${sg(x)}${num(x,2)}%</span>`;
+    case"hold_chg60":return x==null?'<span class="mut">–</span>':`<span class="${x>0?"pos":x<0?"neg":""}">${sg(x)}${num(x,2)}%p</span>`;
+    case"per":case"run_per":case"core_per":case"fper":return mul(x);
+    case"pbr":return x==null||x<=0?'<span class="mut">–</span>':num(x,2);
+    case"roe":case"op_margin":return x==null?'<span class="mut">–</span>':num(x,1)+"%";
+    case"verdict":return x?esc(x):'<span class="mut">–</span>';
+    default:return esc(x)}};
+  $("#fxTable").innerHTML=thead(cols,fxSort)+"<tbody>"+R.slice(0,fxShown).map(r=>`<tr>${cols.map(([k,,c])=>`<td class="${c||""}${k==="name"?" name":""}">${fmt(k,r)}</td>`).join("")}</tr>`).join("")+"</tbody>";
+  $("#fxMore").style.display=R.length>fxShown?"":"none";
+}
+function focusNotes(){
+  const F=D.focus,N=F.notes||{},all=new Map([...F.B,...F.A].map(r=>[r.code,r]));
+  const codes=Object.keys(N);
+  if(!codes.length){$("#fxNotes").innerHTML='<p class="mut">분석 메모가 아직 없습니다.</p>';return}
+  $("#fxNotesSub").innerHTML=`두 목록에서 규모·실적의 질·수급을 함께 보고 고른 ${codes.length}곳입니다${F.notes_asof?` (${esc(F.notes_asof)} 작성)`:""}. 산업 대시보드에 회사 분석이 있으면 그것을 바탕으로, 없으면 DART 분기보고서·잠정실적과 분기 숫자로 판단했습니다. 목록 점수는 매일 바뀌지만 메모는 사람이 다시 쓸 때까지 그대로입니다.`;
+  $("#fxNotes").innerHTML=codes.map(c=>{const n=N[c],r=all.get(c)||{};const inA=F.A.some(x=>x.code===c),inB=F.B.some(x=>x.code===c);
+    return `<div class="fxn" id="fxn-${esc(c)}"><h4><a href="${co(c)}">${esc(n.name||r.name)}</a> <span class="mut" style="font-size:12.5px;font-weight:400">${esc(r.sector||"")} · 시총 ${eok(r.mcap)}${inA?" · A":""}${inB?" · B":""}${!inA&&!inB?" · 오늘 목록 밖":""}</span><span class="v">지속성: ${esc(n.verdict)}</span></h4>
+    <p><span class="k">전분기(2Q)</span> ${esc(n.q2)}</p><p><span class="k">당분기(3Q)</span> ${esc(n.q3)}</p><p><span class="k">지속성</span> ${esc(n.sustain)}</p>${n.watch?`<p><span class="k">확인할 것</span> ${esc(n.watch)}</p>`:""}<p class="mut" style="font-size:12px">근거: ${esc(n.src||"")}</p></div>`}).join("");
 }
 function cmp(a,b){if(a==null&&b==null)return 0;if(a==null)return-1;if(b==null)return 1;if(Array.isArray(a)){a=a.length;b=b.length}return typeof a==="string"?a.localeCompare(b,"ko"):a-b}
 function thead(cols,st){return "<thead><tr>"+cols.map(([k,l,c])=>`<th class="${c||""}${st.k===k?" on":""}" data-k="${k}" title="눌러서 정렬">${l}<span class="ar">${st.k===k?(st.d>0?"▲":"▼"):"⇅"}</span></th>`).join("")+"</tr></thead>"}
@@ -359,12 +438,16 @@ function kbInit(){
 function how(){
   const c=D.config,s=c.surprise,v=c.value_up;
   $("#howList").innerHTML=[
+    `<b>집중 검토 A(성장·수급)</b>: 시총 500억 원 이상, 3분기 영업이익 흑자이고 전년 같은 분기보다 늘었거나 흑자전환한 회사 중 매출·영업이익·순이익의 전년·전분기 증감 6개 가운데 4개 이상이 플러스, 보수적 PER 25배 이하, 최근 20거래일 기관+외국인 순매수가 플러스인 곳입니다. 점수 = 성장 40% + 밸류 30% + 수급 30%로 상위 100곳입니다. 성장 점수는 6개 증감률의 순위(영업이익 YoY 가중)와 플러스 개수를 반반, 수급 점수는 20일 순매수(시총 대비) 50%·60일 30%·20일 중 순매수한 날 비율 20%입니다.`,
+    `<b>집중 검토 B(밸류·실적개선)</b>: 밸류 점수 상위 40% 안이면서 보수적 PER 15배 이하 또는 적정가 대비 15% 이상 싼 회사 중, 3분기 영업이익이 흑자전환했거나 전년·전분기 모두 늘었거나 '추세 기대치'를 20% 넘게 웃돈 곳입니다. 점수 = 밸류 50% + 개선 50%(추세 기대 대비·영업이익 YoY·QoQ 순위, 흑자전환 가산)로 상위 100곳입니다.`,
+    `<b>밸류 점수</b>: 보수적 PER(35%), 산업 대시보드식 적정가 괴리(35%), PBR(15%), PEG(15%)의 순위 평균입니다. <b>보수적 PER</b>은 '최근 4분기 PER'과 '3분기 이익 × 4로 본 PER' 중 큰 값이고, 순이익이 영업이익보다 많으면 영업이익의 80%를 이익으로 봅니다. 한 분기만 반짝한 이익이나 자산 매각·지분법 같은 일회성 이익으로 PER이 낮아 보이는 경우를 거르기 위해서입니다. PER·시총은 네이버 증권 값으로 맞췄습니다(액면분할 뒤 DART 주식 수가 늦게 바뀌는 회사 보정).`,
+    `<b>추세 기대 대비</b>(기대보다 높은 실적의 대용): 분기 실적 컨센서스는 3분기 발표 뒤 남아 있지 않아, '작년 3분기 영업이익 × 올해 상반기 영업이익의 전년 대비 배율'을 기대치로 보고 실제 3분기 영업이익과 비교했습니다. <b>4Q 컨센서스 vs 3Q</b>는 네이버(에프앤가이드) 4분기 영업이익 컨센서스가 3분기 실적보다 높은지로, 증권사가 개선이 이어진다고 보는지를 보여 줍니다(컨센서스가 있는 회사만).`,
     `실적은 DART 잠정실적 공시 원문 표에서 읽습니다. 한 회사가 여러 번 냈으면 연결 기준을 먼저, 그중 가장 최근 공시를 씁니다. 정정 공시도 반영됩니다.`,
     `<b>어닝 서프라이즈</b>: 시가총액 ${num(s.mcap_min_eok)}억 원 이상이면서 분기 영업이익이 ${s.op_min_eok}억 원 이상이고, 전년 같은 분기보다 ${s.op_yoy_min}%, 직전 분기보다 ${s.op_qoq_min}% 넘게 늘어난 경우입니다. 증권사 컨센서스는 무료로 받을 공식 경로가 없어 쓰지 않았습니다.`,
     `<b>흑자전환·적자전환</b>: 전년 같은 분기 대비 영업이익의 부호가 바뀐 경우로, 공시에 적힌 표기를 따릅니다.`,
     `<b>저평가 성장</b>: 최근 4개 분기 영업이익 합(2026년 누적 + 2025년 연간 − 2025년 같은 기간 누적)이 2025년 연간보다 ${v.ttm_growth_min}% 이상 많고, PER ${v.per_max}배 이하이며, 공시 뒤 주가 상승이 ${v.ret_since_max}% 이하인 경우입니다.`,
     `<b>증익 비율</b>은 업종 안에서 영업이익이 전년 같은 분기보다 늘어난 회사의 비율이고, <b>합산 영업이익 증가율</b>은 업종 전체 영업이익 합계의 증가율입니다. 막대 그래프에서 300%가 넘는 값은 잘라서 그립니다.`,
-    `PER은 시가총액을 최근 4개 분기 순이익으로 나눈 값이라 적자 회사는 비어 있습니다. 시가총액은 OpenDART 주식 수와 최근 종가로 계산합니다.`,
+    `PER은 시가총액을 최근 4개 분기 순이익으로 나눈 값이라 적자 회사는 비어 있습니다. 시가총액은 네이버 증권 값을 쓰고, 없으면 OpenDART 주식 수와 최근 종가로 계산합니다.`,
     `업종은 한국표준산업분류를 묶은 자체 분류이고, K-뷰티 대시보드에 있는 25개사는 '화장품·미용'으로 모았습니다.`,
     `<b>정상 이익</b>: 산업 대시보드에서 회사별로 판단한 곳은 그 정상 이익(예: SK하이닉스 60조 원)을 씁니다. 나머지는 산업 대시보드 백테스트(2023~2025년)에서 고른 방식으로, '사이클 평균 이익'(일회성 해를 보정한 순이익률 평균, 6년 이상이면 최고·최저 해 제외 × 연간·최근 4분기 매출의 로그 추세) 50%와 '핵심 이익'(최근 4분기 순이익과 세후 영업이익의 평균, 둘이 크게 다르면 영업이익 쪽) 50%를 섞습니다. 금융사는 과거 ROE 평균 × 자본 50% + 최근 4분기 순이익 50%입니다.`,
     `<b>적정주가</b>: 정상 이익 × 현금 전환율(기본 70%, 금융 60%)을 10년 할인하고(1~5년 성장률 비관 0%·기준 5%·낙관 10%, 6~10년에 2%로 수렴), 이후 2% 영구성장 가치를 더합니다. 성장이 멈추는 영구 구간에서는 재투자가 줄어 전환율이 올라갑니다. 할인율은 기본 10.5%입니다. 순현금(현금+단기금융상품−차입금·사채)을 더하고, 그 이자분(2%)은 정상 이익에서 뺍니다. 사이클 경로를 정한 회사는 '최근 이익 − 정상 이익'이 몇 해 더 남는 초과이익 가치를 더합니다.`,
